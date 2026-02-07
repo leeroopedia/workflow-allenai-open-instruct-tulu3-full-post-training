@@ -1,0 +1,97 @@
+# Tulu 3 8B Full Post-Training Configuration
+# This config defines the default hyperparameters for each training stage
+# targeting the Llama 3.1 8B model family.
+
+# Stage 1: Supervised Fine-Tuning
+sft:
+  model_name_or_path: "meta-llama/Llama-3.1-8B"
+  dataset_mixer_list:
+    - "allenai/tulu-3-sft-mixture"
+    - 1.0
+  max_seq_length: 4096
+  per_device_train_batch_size: 1
+  gradient_accumulation_steps: 2
+  learning_rate: 5.0e-06
+  lr_scheduler_type: "linear"
+  warmup_ratio: 0.03
+  weight_decay: 0.0
+  num_train_epochs: 2
+  use_flash_attn: true
+  gradient_checkpointing: true
+  deepspeed_config: "config/deepspeed/zero3_no_offloading.json"
+  num_nodes: 8
+  gpus_per_node: 8
+  seed: 8
+
+# Stage 2: Reward Model Training
+reward_model:
+  model_name_or_path: "${sft.output_dir}"  # Output of SFT stage
+  dataset_mixer_list:
+    - "allenai/llama-3.1-tulu-3-8b-preference-mixture"
+    - 1.0
+  max_token_length: 4096
+  max_prompt_token_length: 2048
+  per_device_train_batch_size: 4
+  gradient_accumulation_steps: 4
+  learning_rate: 3.0e-06
+  lr_scheduler_type: "linear"
+  num_train_epochs: 1
+  gradient_checkpointing: true
+  deepspeed_config: "config/deepspeed/zero3_no_offloading.json"
+  num_nodes: 2
+  gpus_per_node: 8
+  seed: 8
+
+# Stage 3: Direct Preference Optimization
+dpo:
+  model_name_or_path: "${sft.output_dir}"  # Output of SFT stage
+  dataset_mixer_list:
+    - "allenai/llama-3.1-tulu-3-8b-preference-mixture"
+    - 1.0
+  max_seq_length: 2048
+  per_device_train_batch_size: 1
+  gradient_accumulation_steps: 16
+  learning_rate: 5.0e-07
+  lr_scheduler_type: "linear"
+  warmup_ratio: 0.1
+  weight_decay: 0.0
+  num_epochs: 1
+  loss_type: "dpo_norm"
+  beta: 5
+  use_flash_attn: true
+  gradient_checkpointing: true
+  deepspeed_config: "config/deepspeed/zero3_no_offloading.json"
+  num_nodes: 4
+  gpus_per_node: 8
+  seed: 8
+
+# Stage 4: Reinforcement Learning with Verifiable Rewards (GRPO)
+rlvr:
+  model_name_or_path: "${dpo.output_dir}"  # Output of DPO stage
+  dataset_mixer_list:
+    - "allenai/RLVR-GSM-MATH-IF-Mixed-Constraints"
+    - 1.0
+  beta: 0.01
+  num_unique_prompts_rollout: 64
+  num_samples_per_prompt_rollout: 16
+  learning_rate: 5.0e-07
+  lr_scheduler_type: "constant"
+  max_token_length: 2048
+  max_prompt_token_length: 2048
+  response_length: 2048
+  pack_length: 4096
+  temperature: 1.0
+  deepspeed_stage: 2
+  per_device_train_batch_size: 1
+  num_mini_batches: 2
+  num_learners_per_node: 6
+  vllm_tensor_parallel_size: 1
+  vllm_num_engines: 2
+  num_epochs: 1
+  apply_verifiable_reward: true
+  non_stop_penalty: true
+  non_stop_penalty_value: 0.0
+  gradient_checkpointing: true
+  num_nodes: 1
+  gpus_per_node: 8
+  seed: 1
